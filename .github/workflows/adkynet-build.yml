@@ -1,0 +1,75 @@
+name: Build UE4SS for AdKyNet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container:
+      image: gcc:13-bookworm
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config git curl \
+            ca-certificates binutils zip xz-utils \
+            libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev \
+            libgl-dev libegl-dev libgles-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verify build environment
+        run: |
+          getconf GNU_LIBC_VERSION
+          gcc --version
+          test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.36"
+
+      - name: Configure UE4SS
+        run: |
+          cmake -B build_linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Game__Dev__Linux64 \
+            -DUE4SS_GUI_ENABLED=ON \
+            -DUE4SS_INPUT_ENABLED=OFF \
+            -DUE4SS_PROFILERS=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+            -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+            -Wno-dev
+
+      - name: Compile UE4SS
+        run: |
+          cmake --build build_linux --target UE4SS --parallel 2
+
+      - name: Prepare and verify library
+        run: |
+          mkdir -p output
+          LIB=$(find -L build_linux -name libUE4SS.so -type f -print -quit)
+          test -n "$LIB"
+          cp "$LIB" output/libUE4SS.so
+          readelf --version-info output/libUE4SS.so | tee output/ABI.txt
+          MAX=$(grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' output/ABI.txt | sort -V | tail -1)
+          printf 'Maximum required GLIBC: %s\n' "$MAX"
+          test -n "$MAX"
+          test "$(printf '%s\n' "$MAX" GLIBC_2.36 | sort -V | tail -1)" = "GLIBC_2.36"
+
+      - name: Upload compiled library
+        uses: actions/upload-artifact@v4
+        with:
+          name: UE4SS-AdKyNet-GLIBC-2.36
+          path: output/
