@@ -31,7 +31,13 @@ jobs:
             libx11-dev libxrandr-dev libxinerama-dev \
             libxcursor-dev libxi-dev \
             libgl-dev libegl-dev libgles-dev
-
+      - name: Apply UE4SS initialization fix
+        run: |
+          curl -fsSL https://github.com/BlackBookOfficial/ue4ss-linux-palworld/pull/15.patch -o init-fix.patch
+          echo "d65731a2362a7e543eea903cc532f381a2f458d2f54815597df755f2c5a3f5fe  init-fix.patch" | sha256sum -c -
+          git apply --check init-fix.patch
+          git apply init-fix.patch
+          
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
